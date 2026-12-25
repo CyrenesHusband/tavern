@@ -1,0 +1,98 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><style>
+:root{--bg:#18181b;--card:#26272b;--mine:#35363c;--tx:#f4f4f5;--dim:#9b9ca3;--ac:#4c8dff;--fs:16px}
+.light{--bg:#fff;--card:#f0f0f2;--mine:#e3e5ea;--tx:#18181b;--dim:#6b6c73}
+*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;background:var(--bg);color:var(--tx);font:var(--fs)/1.45 system-ui,sans-serif;overflow:hidden}
+#app{height:100%;display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:10px 12px;min-height:60px}
+header h1{flex:1;font-size:1.2em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+main{flex:1;overflow-y:auto;padding:4px 14px 14px;overscroll-behavior:contain}
+button,input,textarea{font:inherit;color:inherit;border:0;background:none;outline:0}
+button{min-width:40px;min-height:40px;border-radius:20px}button:active{background:var(--mine);transform:scale(.97)}
+input,textarea{background:var(--card);border-radius:18px;padding:11px 16px;width:100%}
+input[type=checkbox]{width:24px;height:24px;accent-color:var(--ac)}input[type=color]{height:48px;padding:6px}
+.av{width:48px;height:48px;border-radius:50%;object-fit:cover;background:var(--mine);display:grid;place-items:center;flex:none;font-weight:600}
+.sm{width:30px;height:30px}.big{width:88px;height:88px;font-size:2em;margin:12px auto}
+.row{display:flex;gap:12px;align-items:center;width:100%;padding:10px 0;text-align:left;border-radius:14px}
+.row div{min-width:0;flex:1}.row p{color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.intro{text-align:center;color:var(--dim);padding:0 20px 16px}
+.m{margin:14px 0}.who{display:flex;gap:8px;align-items:center;font-size:.85em;margin-bottom:5px}
+.b{display:inline-block;max-width:88%;background:var(--card);padding:10px 15px;border-radius:4px 20px 20px 20px;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}
+.me{text-align:right}.me .who{justify-content:flex-end}.me .b{background:var(--mine);border-radius:20px 4px 20px 20px}
+em{color:var(--dim)}.tools{color:var(--dim);font-size:.9em}
+footer{display:flex;gap:8px;padding:8px 10px 12px;align-items:flex-end}
+footer textarea{resize:none;max-height:130px;border-radius:24px}
+.pri{background:var(--ac);color:#fff;padding:0 18px;flex:none}
+#veil{position:fixed;inset:0;background:#0008;display:none;align-items:flex-end}
+#sh{width:100%;max-height:92%;overflow-y:auto;background:var(--bg);border-radius:22px 22px 0 0;padding:16px}
+#veil.on{display:flex}.on #sh{animation:up .18s ease-out}@keyframes up{from{transform:translateY(40px);opacity:0}}
+#sh button.item{display:block;width:100%;text-align:left;padding:12px}
+label{display:block;margin:10px 0;color:var(--dim);font-size:.9em}label>*{color:var(--tx);margin-top:4px}
+#toast{position:fixed;top:66px;left:16px;right:16px;background:var(--mine);padding:12px 16px;border-radius:14px;display:none}
+</style><style id="css"></style></head><body><div id="app"></div><div id="veil"><div id="sh"></div></div><div id="toast"></div>
+<input type="file" id="file" hidden><script>
+const $=s=>document.querySelector(s),N=window.N;
+let D={chars:[],set:{url:'https://openrouter.ai/api/v1',key:'',model:'',temp:.9,top_p:1,max:600,ctx:40,sys:"You are {{char}} in an ongoing roleplay with {{user}}. Stay in character. Write only {{char}}'s next reply. Put actions in *asterisks*.",me:'You',about:'',light:false,accent:'#4c8dff',size:16,css:''}},cur=null,ctl=null,locked=false,db;
+const S=()=>D.set,chat=()=>cur.chats[cur.n];
+function save(){db&&db.transaction('k','readwrite').objectStore('k').put(D,'d')}
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(e.t);e.t=setTimeout(()=>e.style.display='none',5000)}
+const esc=t=>String(t||'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const mac=(t,c=cur)=>String(t||'').replace(/{{char}}/gi,()=>c.name).replace(/{{user}}/gi,()=>S().me);
+const fmt=t=>esc(mac(t)).replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/\*([^*]+)\*/g,'<em>$1</em>');
+const av=(c,k='')=>c.av?`<img class="av ${k}" src="${esc(c.av)}">`:`<span class="av ${k}">${esc(c.name[0])}</span>`;
+function theme(){const s=S(),r=document.documentElement;r.classList.toggle('light',s.light);r.style.setProperty('--ac',s.accent);r.style.setProperty('--fs',Math.min(24,Math.max(12,s.size||16))+'px');$('#css').textContent=s.css;N&&N.bars(s.light?'#ffffff':'#18181b',!!s.light)}
+function close(){$('#veil').className='';locked=false}
+function sheet(h,lock){$('#sh').innerHTML=h;$('#veil').className='on';locked=!!lock;$('#sh').scrollTop=0}
+function menu(items){sheet(items.map((x,i)=>`<button class="item" data-i="${i}">${esc(x[0])}</button>`).join(''));$('#sh').querySelectorAll('.item').forEach(b=>b.onclick=()=>{close();items[b.dataset.i][1]()})}
+function form(title,fields,o,done){sheet(`<h3>${esc(title)}</h3>`+fields.map(([k,l,t='text'])=>`<label>${l}${t=='area'?`<textarea rows="3" id="f_${k}">${esc(o[k])}</textarea>`:`<input id="f_${k}" type="${t}" ${t=='num'?'inputmode="decimal"':''} ${t=='check'?(o[k]?'checked':''):`value="${esc(o[k])}"`}>`}</label>`).join('').replace(/type="num"/g,'type="text"').replace(/type="check"/g,'type="checkbox"')+'<button id="no">Cancel</button> <button class="pri" id="ok">Save</button>',true);
+$('#no').onclick=close;$('#ok').onclick=()=>{for(const [k,,t] of fields){const e=$('#f_'+k);if(t=='check')o[k]=e.checked;else if(t=='num'){const n=parseFloat(e.value);if(!isNaN(n))o[k]=n}else o[k]=e.value}close();done()}}
+function pick(fn){const f=$('#file');f.value='';f.onchange=()=>f.files[0]&&fn(f.files[0]).catch(e=>toast('Could not read that file: '+e.message));f.click()}
+function home(){stop();cur=null;$('#app').innerHTML=`<header><h1>Chats</h1><button id="set" aria-label="Settings">⚙</button><button class="pri" id="add">New</button></header><main><input id="q" placeholder="Search"><div id="list"></div></main>`;
+const draw=()=>{const q=$('#q').value.toLowerCase();$('#list').innerHTML=D.chars.map((c,i)=>{if(!c.name.toLowerCase().includes(q))return'';const m=c.chats[c.n].at(-1);return`<button class="row" data-i="${i}">${av(c)}<div><b>${esc(c.name)}</b><p>${m?esc(mac(m.s[m.i],c)):'Say hello'}</p></div></button>`}).join('')||'<p class="intro">No characters here yet. Tap New to create or import one.</p>';$('#list').querySelectorAll('.row').forEach(b=>b.onclick=()=>open(D.chars[b.dataset.i]))};
+$('#q').oninput=draw;draw();$('#set').onclick=settings;$('#add').onclick=()=>menu([['Import a SillyTavern card (PNG or JSON)',()=>pick(importCard)],['Create a character',()=>edit(blank())]])}
+const blank=()=>({name:'',av:'',desc:'',pers:'',scen:'',first:'',alts:[],ex:'',book:[],chats:[[]],n:0});
+const greet=c=>c.first?[{u:0,s:[c.first,...c.alts],i:0}]:[];
+function edit(c){const isNew=!D.chars.includes(c);form(isNew?'New character':'Edit character',[['name','Name'],['desc','Description','area'],['pers','Personality','area'],['scen','Scenario','area'],['first','Greeting','area'],['ex','Example dialogue','area']],c,()=>{c.name=c.name.trim()||'Unnamed';if(isNew){c.chats=[greet(c)];D.chars.unshift(c)}save();open(c)})}
+function shrink(file){return new Promise((ok,no)=>{const im=new Image,u=URL.createObjectURL(file);im.onload=()=>{const c=document.createElement('canvas'),m=Math.min(im.width,im.height);c.width=c.height=256;c.getContext('2d').drawImage(im,(im.width-m)/2,(im.height-m)/2,m,m,0,0,256,256);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.85))};im.onerror=()=>no(Error('not an image'));im.src=u})}
+async function importCard(f){const b=new Uint8Array(await f.arrayBuffer());let j,pic='';
+if(b[0]==137&&b[1]==80){const v=new DataView(b.buffer),t={};for(let p=8;p+12<=b.length;){const n=v.getUint32(p);if(String.fromCharCode(...b.subarray(p+4,p+8))=='tEXt'){const d=b.subarray(p+8,p+8+n),z=d.indexOf(0);let s='';for(let i=z+1;i<d.length;i++)s+=String.fromCharCode(d[i]);t[String.fromCharCode(...d.subarray(0,z)).toLowerCase()]=s}p+=n+12}const raw=t.ccv3||t.chara;if(!raw)throw Error('this PNG has no character data');j=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(raw),x=>x.charCodeAt(0))));pic=await shrink(f)}else j=JSON.parse(new TextDecoder().decode(b));
+const d=j.data||j;if(!d.name)throw Error('not a character card');const c={...blank(),name:d.name,av:pic,desc:d.description||'',pers:d.personality||'',scen:d.scenario||'',first:d.first_mes||'',alts:d.alternate_greetings||[],ex:d.mes_example||'',book:(d.character_book?.entries||[]).filter(e=>e.enabled!==false)};c.chats=[greet(c)];D.chars.unshift(c);save();open(c)}
+function open(c){cur=c;$('#app').innerHTML=`<header><button id="bk" aria-label="Back">‹</button>${av(c,'sm')}<h1>${esc(c.name)}</h1><button id="more" aria-label="More">⋯</button></header><main id="log"></main><footer><textarea id="in" rows="1" placeholder="Message ${esc(c.name)}"></textarea><button class="pri" id="go">Send</button></footer>`;
+$('#bk').onclick=home;$('#more').onclick=more;$('#in').oninput=grow;$('#go').onclick=()=>ctl?stop():send();render(true)}
+function grow(){const e=$('#in');e.style.height='auto';e.style.height=e.scrollHeight+'px'}
+function down(){const l=$('#log');if(l)l.scrollTop=l.scrollHeight}
+function render(bottom){const l=$('#log');if(!l)return;const y=l.scrollTop,ms=chat();
+l.innerHTML=`<div class="intro">${av(cur,'big')}<b>${esc(cur.name)}</b></div>`+ms.map((m,i)=>`<div class="m ${m.u?'me':''}"><div class="who">${m.u?esc(S().me):av(cur,'sm')+esc(cur.name)}</div><div class="b">${fmt(m.s[m.i])||'…'}</div><div class="tools">${!m.u&&i==ms.length-1?`<button data-a="prev">‹</button>${m.i+1}/${m.s.length}<button data-a="next">›</button><button data-a="re">↻</button>`:''}<button data-a="menu" data-i="${i}">⋯</button></div></div>`).join('');
+l.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>act(b.dataset.a,+b.dataset.i));$('#go').textContent=ctl?'Stop':'Send';bottom?down():l.scrollTop=y}
+function act(a,i){if(ctl)return;const ms=chat(),m=ms.at(-1);
+if(a=='prev'){m.i=Math.max(0,m.i-1);save();render()}
+else if(a=='next'){if(m.i<m.s.length-1){m.i++;save();render()}else if(ms.length>1)reply(true)}
+else if(a=='re')reply(true);
+else{const x=ms[i];menu([['Copy',()=>{N?N.copy(mac(x.s[x.i])):navigator.clipboard.writeText(mac(x.s[x.i]));toast('Copied')}],['Edit',()=>{const o={t:x.s[x.i]};form('Edit message',[['t','Message','area']],o,()=>{x.s[x.i]=o.t;save();render()})}],['Delete this message',()=>{ms.splice(i,1);save();render()}],['Delete from here down',()=>{ms.splice(i);save();render()}]])}}
+function send(){const t=$('#in').value.trim(),ms=chat();if(!t&&!ms.at(-1)?.u)return;if(!S().model){toast('Add your API key and model first');return connection()}if(t){ms.push({u:1,s:[t],i:0});$('#in').value='';grow();save()}reply()}
+function prompt_(hist){const c=cur,s=S(),recent=hist.slice(-4).map(m=>m.s[m.i]).join('\n').toLowerCase();
+const lore=c.book.filter(e=>e.constant||(e.keys||[]).some(k=>k&&recent.includes(k.toLowerCase()))).map(e=>e.content);
+const sys=[s.sys,...lore,c.desc,c.pers&&'Personality: '+c.pers,c.scen&&'Scenario: '+c.scen,s.about&&'About {{user}}: '+s.about,c.ex&&'Example dialogue:\n'+c.ex].filter(Boolean).join('\n\n');
+return[{role:'system',content:mac(sys)},...hist.slice(-Math.max(1,s.ctx)).map(m=>({role:m.u?'user':'assistant',content:mac(m.s[m.i])}))]}
+function stop(){ctl&&ctl.abort()}
+async function reply(swipe){if(!S().model)return connection();const ms=chat();let m=ms.at(-1),hist;
+if(swipe&&m&&!m.u){hist=ms.slice(0,-1);m.s.push('');m.i=m.s.length-1}else{hist=ms.slice();m={u:0,s:[''],i:0};ms.push(m)}
+const i=m.i,s=S(),me=ctl=new AbortController;render(true);
+const put=t=>{m.s[i]+=t;const l=$('#log');if(!l||!cur||chat()!==ms)return;const near=l.scrollHeight-l.scrollTop-l.clientHeight<80,b=l.querySelectorAll('.b');b[b.length-1].innerHTML=fmt(m.s[i]);near&&down()};
+try{const r=await fetch(s.url.replace(/\/+$/,'')+'/chat/completions',{method:'POST',signal:me.signal,headers:{'Content-Type':'application/json',...(s.key&&{Authorization:'Bearer '+s.key.trim()})},body:JSON.stringify({model:s.model.trim(),messages:prompt_(hist),temperature:s.temp,top_p:s.top_p,max_tokens:s.max,stream:true})});
+if(!r.ok)throw Error(r.status+' '+(await r.text()).slice(0,200));
+if(!r.headers.get('content-type')?.includes('event-stream'))put((await r.json()).choices[0].message.content||'');else{const rd=r.body.getReader(),dec=new TextDecoder;let buf='';for(;;){const{done,value}=await rd.read();buf+=done?'\n':dec.decode(value,{stream:true});const lines=buf.split('\n');buf=lines.pop();for(const x of lines){if(!x.startsWith('data:'))continue;const d=x.slice(5).trim();if(d=='[DONE]')continue;let j;try{j=JSON.parse(d)}catch{continue}if(j.error)throw Error(j.error.message);put(j.choices?.[0]?.delta?.content||'')}if(done)break}}
+if(!m.s[i])throw Error('The model sent an empty reply')}catch(e){if(e.name!='AbortError')toast('Reply failed: '+e.message)}
+if(!m.s[i]){m.s.splice(i,1);if(!m.s.length)ms.splice(ms.indexOf(m),1);else m.i=m.s.length-1}
+if(ctl===me)ctl=null;save();if(cur&&chat()===ms)render()}
+function more(){if(ctl)return toast('Stop the reply first');const c=cur;menu([['Start new chat',()=>{c.chats.push(greet(c));c.n=c.chats.length-1;save();render(true)}],['Past chats',()=>menu(c.chats.map((h,i)=>[`Chat ${i+1}, ${h.length} messages${i==c.n?' (open)':''}`,()=>{c.n=i;save();render(true)}]))],['Edit character',()=>edit(c)],['Change picture',()=>pick(async f=>{c.av=await shrink(f);save();open(c)})],['Delete this chat',()=>{if(!confirm('Delete this chat?'))return;c.chats.splice(c.n,1);if(!c.chats.length)c.chats=[greet(c)];c.n=c.chats.length-1;save();render(true)}],['Delete character',()=>{if(!confirm('Delete '+c.name+' and all chats?'))return;D.chars.splice(D.chars.indexOf(c),1);save();home()}]])}
+const after=()=>{save();theme()};
+const connection=()=>form('Connection',[['url','API address (OpenAI-compatible)'],['key','API key','password'],['model','Model name']],S(),after);
+function settings(){menu([['You',()=>form('You',[['me','Your name'],['about','About you','area']],S(),()=>{S().me=S().me.trim()||'You';after()})],['Appearance',()=>form('Appearance',[['light','Light theme','check'],['accent','Accent color','color'],['size','Text size (12 to 24)','num']],S(),after)],['Connection',connection],['Advanced',()=>form('Advanced',[['sys','System prompt','area'],['temp','Temperature','num'],['top_p','Top P','num'],['max','Reply length (tokens)','num'],['ctx','Messages remembered','num'],['css','Custom CSS','area']],S(),after)],['Back up to Downloads',()=>{const t=JSON.stringify({...D,set:{...S(),key:''}});toast(N&&N.save('tavern-backup-'+Date.now()+'.json',t)?'Backup saved in Downloads':'Backup failed')}],['Restore a backup',()=>pick(async f=>{const j=JSON.parse(await f.text());if(!Array.isArray(j.chars)||!j.set)throw Error('not a backup file');if(!confirm('Replace everything with this backup?'))return;j.set.key=S().key;D=j;save();theme();home()})]])}
+window.back=()=>{if($('#veil').className){close();return true}if(cur){home();return true}return false};
+$('#veil').onclick=e=>{if(e.target.id=='veil'&&!locked)close()};
+addEventListener('resize',()=>{if(document.activeElement?.id=='in')down()});
+const rq=indexedDB.open('tavern',1);rq.onupgradeneeded=()=>rq.result.createObjectStore('k');
+rq.onsuccess=()=>{db=rq.result;const g=db.transaction('k').objectStore('k').get('d');g.onsuccess=()=>{if(g.result)D={chars:g.result.chars,set:{...D.set,...g.result.set}};theme();home()}};
+rq.onerror=()=>toast('Storage is unavailable, so nothing will be saved');
+</script></body></html>
